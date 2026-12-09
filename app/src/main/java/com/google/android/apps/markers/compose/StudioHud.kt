@@ -32,11 +32,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
@@ -483,6 +485,8 @@ private fun CompactBottomDock(
                     viewModel.setBrushWidths(clampedMin, newMax)
                 },
                 onOpacityChange = viewModel::setBrushOpacity,
+                onFillToleranceChange = viewModel::setFillTolerance,
+                onFillFeatherChange = viewModel::setFillFeather,
                 modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
             )
         }
@@ -549,6 +553,20 @@ private fun CompactBottomDock(
                             )
                         }
                     }
+
+                    ToolIconButton(
+                        icon = Icons.Rounded.FormatColorFill,
+                        contentDescription = "Fill",
+                        selected = state.toolMode == ToolMode.FILL,
+                        onClick = {
+                            if (state.toolMode != ToolMode.FILL) {
+                                viewModel.setToolMode(ToolMode.FILL)
+                            } else {
+                                onToggleSliders()
+                            }
+                        },
+                        testTag = "fill_tool_button"
+                    )
 
                     ToolIconButton(
                         icon = Icons.Rounded.CleaningServices,
@@ -632,7 +650,9 @@ private fun WideStudioRail(
             shadowElevation = 10.dp
         ) {
             Column(
-                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 10.dp, horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -654,6 +674,20 @@ private fun WideStudioRail(
                         }
                     },
                     testTag = "brush_studio_pill"
+                )
+
+                ToolIconButton(
+                    icon = Icons.Rounded.FormatColorFill,
+                    contentDescription = "Fill",
+                    selected = state.toolMode == ToolMode.FILL,
+                    onClick = {
+                        if (state.toolMode != ToolMode.FILL) {
+                            viewModel.setToolMode(ToolMode.FILL)
+                        } else {
+                            onToggleSliders()
+                        }
+                    },
+                    testTag = "fill_tool_button"
                 )
 
                 ToolIconButton(
@@ -719,6 +753,8 @@ private fun WideStudioRail(
                     viewModel.setBrushWidths(clampedMin, newMax)
                 },
                 onOpacityChange = viewModel::setBrushOpacity,
+                onFillToleranceChange = viewModel::setFillTolerance,
+                onFillFeatherChange = viewModel::setFillFeather,
                 modifier = Modifier.width(240.dp)
             )
         }
@@ -756,6 +792,8 @@ private fun QuickBrushSlidersCard(
     state: StudioUiState,
     onMaxWidthChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
+    onFillToleranceChange: (Float) -> Unit,
+    onFillFeatherChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -767,22 +805,58 @@ private fun QuickBrushSlidersCard(
         shadowElevation = 8.dp
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    "${state.maxWidth.toInt()} px",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (state.toolMode == ToolMode.FILL) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Fill Tolerance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "${(state.fillTolerance * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Slider(
+                    value = state.fillTolerance.coerceIn(0.05f, 0.85f),
+                    onValueChange = onFillToleranceChange,
+                    valueRange = 0.05f..0.85f
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Edge Feather & AA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "${(state.fillFeather * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Slider(
+                    value = state.fillFeather.coerceIn(0f, 1f),
+                    onValueChange = onFillFeatherChange,
+                    valueRange = 0f..1f
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "${state.maxWidth.toInt()} px",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Slider(
+                    value = state.maxWidth.coerceIn(2f, 80f),
+                    onValueChange = onMaxWidthChange,
+                    valueRange = 2f..80f
                 )
             }
-            Slider(
-                value = state.maxWidth.coerceIn(2f, 80f),
-                onValueChange = onMaxWidthChange,
-                valueRange = 2f..80f
-            )
             Spacer(Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -817,7 +891,7 @@ private fun ToolIconButton(
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag(testTag)

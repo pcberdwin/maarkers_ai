@@ -78,20 +78,20 @@ public class Slate extends View {
     public static final int TYPE_FOUNTAIN_PEN = 3;
     public static final int TYPE_PENCIL = 4;
     public static final int TYPE_HIGHLIGHTER = 5;
-    public static final int TYPE_BRISTLES = 6;
-    public static final int TYPE_LEAKY_FOUNTAIN = 7;
 
     // Tool modes
     public static final int TOOL_BRUSH = 0;
     public static final int TOOL_ERASER = 1;
     public static final int TOOL_EYEDROPPER = 2;
     public static final int TOOL_PAN_ZOOM = 3;
+    public static final int TOOL_FILL = 4;
 
     // Guides & Symmetry
     public static final int GUIDE_NONE = 0;
     public static final int GUIDE_DOT_GRID = 1;
     public static final int GUIDE_SQUARE_GRID = 2;
     public static final int GUIDE_THIRDS = 3;
+    public static final int GUIDE_HEX_ISOMETRIC = 4;
 
     public static final int SYMMETRY_NONE = 0;
     public static final int SYMMETRY_VERTICAL = 1;
@@ -104,8 +104,6 @@ public class Slate extends View {
     public static final int SHAPE_FOUNTAIN_PEN = 4;
     public static final int SHAPE_PENCIL = 5;
     public static final int SHAPE_HIGHLIGHTER = 6;
-    public static final int SHAPE_BRISTLES = 7;
-    public static final int SHAPE_LEAKY_FOUNTAIN = 8;
 
     public static final boolean STYLUS_BUTTON2_HAND = true;
     public static final boolean STYLUS_BUTTON3_ERASER = true;
@@ -210,6 +208,8 @@ public class Slate extends View {
     private float mRadiusMin = 1f;
     private float mRadiusMax = 12f;
     private float mPenOpacity = 1.0f;
+    private float mFillTolerance = 0.22f;
+    private float mFillFeather = 0.75f;
 
     private int mPenColor = Color.BLACK;
     private int mPenType = TYPE_WHITEBOARD;
@@ -258,6 +258,14 @@ public class Slate extends View {
     private Paint mLayerBlendPaint;
     private Paint mLayerCopyPaint;
 
+    // Cached guide overlay geometry
+    private final Path mGuidePrimaryPath = new Path();
+    private final Path mGuideSecondaryPath = new Path();
+    private float[] mGuideDotPoints = null;
+    private int mCachedGuideMode = -1;
+    private int mCachedGuideWidth = 0;
+    private int mCachedGuideHeight = 0;
+
     private Bitmap mCompositeBitmap;
     private Canvas mCompositeCanvas;
     private final Rect mDirtyCompositeRect = new Rect();
@@ -299,7 +307,7 @@ public class Slate extends View {
     private double mPinchInitialSpan = 0.0;
     private int mTouchSlop = 16;
 
-    // Random for pencil grain, bristles, and ink splatters
+    // Random for pencil grain
     private final Random mGrainRandom = new Random();
 
     private class MarkersPlotter implements SpotFilter.Plotter {
@@ -307,12 +315,6 @@ public class Slate extends View {
         private final SmoothStroker[] mRenderers = new SmoothStroker[4];
         private float mLastPressure = -1f;
         private int mLastTool = 0;
-        private float mDownScreenX = 0f, mDownScreenY = 0f;
-        private long mDownTime = 0L;
-        private float mMaxMoveDistSq = 0f;
-        private float mLastDocX = 0f, mLastDocY = 0f;
-        private float mLastRadius = 4f, mLastPressureNorm = 0.5f;
-        private boolean mHasPlotted = false;
         final float[] mTmpPoint = new float[2];
 
         public MarkersPlotter() {
@@ -325,29 +327,6 @@ public class Slate extends View {
             for (int i = 0; i < mRenderers.length; i++) {
                 mRenderers[i] = new SmoothStroker();
             }
-        }
-
-        public void beginGesture(float screenX, float screenY, long time) {
-            mDownScreenX = screenX;
-            mDownScreenY = screenY;
-            mDownTime = time;
-            mMaxMoveDistSq = 0f;
-            mHasPlotted = false;
-        }
-
-        public void trackScreenMove(float screenX, float screenY) {
-            float dx = screenX - mDownScreenX;
-            float dy = screenY - mDownScreenY;
-            float distSq = dx * dx + dy * dy;
-            if (distSq > mMaxMoveDistSq) {
-                mMaxMoveDistSq = distSq;
-            }
-        }
-
-        public boolean isTap(long upTime, float tapSlopPx) {
-            return mHasPlotted
-                    && (upTime - mDownTime) <= 500L
-                    && mMaxMoveDistSq <= (tapSlopPx * tapSlopPx);
         }
 
         public void setSmoothing(int wlen, float posDecay, float pressureDecay) {
@@ -380,12 +359,6 @@ public class Slate extends View {
             final float docX = mTmpPoint[0];
             final float docY = mTmpPoint[1];
 
-            mLastDocX = docX;
-            mLastDocY = docY;
-            mLastRadius = radius;
-            mLastPressureNorm = pressureNorm;
-            mHasPlotted = true;
-
             final RectF dirtyF = mRenderers[0].strokeTo(target, docX, docY, radius, pressureNorm);
             dirty(dirtyF);
 
@@ -401,28 +374,6 @@ public class Slate extends View {
                 final float mx = mCanvasWidth - docX;
                 final float my = mCanvasHeight - docY;
                 dirty(mRenderers[3].strokeTo(target, mx, my, radius, pressureNorm));
-            }
-        }
-
-        public void dropTapSplatter() {
-            if (!mHasPlotted) return;
-            TiledBitmapCanvas target = getActiveTiledCanvas();
-            if (target == null) return;
-
-            dirty(mRenderers[0].drawInkSplatter(target, mLastDocX, mLastDocY, mLastRadius, mLastPressureNorm));
-
-            if (mSymmetryMode == SYMMETRY_VERTICAL || mSymmetryMode == SYMMETRY_QUADRANT) {
-                final float mx = mCanvasWidth - mLastDocX;
-                dirty(mRenderers[1].drawInkSplatter(target, mx, mLastDocY, mLastRadius, mLastPressureNorm));
-            }
-            if (mSymmetryMode == SYMMETRY_HORIZONTAL || mSymmetryMode == SYMMETRY_QUADRANT) {
-                final float my = mCanvasHeight - mLastDocY;
-                dirty(mRenderers[2].drawInkSplatter(target, mLastDocX, my, mLastRadius, mLastPressureNorm));
-            }
-            if (mSymmetryMode == SYMMETRY_QUADRANT) {
-                final float mx = mCanvasWidth - mLastDocX;
-                final float my = mCanvasHeight - mLastDocY;
-                dirty(mRenderers[3].drawInkSplatter(target, mx, my, mLastRadius, mLastPressureNorm));
             }
         }
 
@@ -446,8 +397,6 @@ public class Slate extends View {
 
         public void discardFilter() {
             mLastPressure = -1f;
-            mHasPlotted = false;
-            mMaxMoveDistSq = 0f;
             mCoordBuffer.clear();
             for (SmoothStroker r : mRenderers) r.reset();
         }
@@ -467,37 +416,14 @@ public class Slate extends View {
         }
     }
 
-    private static final int BRISTLE_COUNT = 20;
-    private static final float[] BRISTLE_OFFSETS = {
-            -0.98f, -0.88f, -0.77f, -0.66f, -0.56f, -0.45f, -0.35f, -0.24f, -0.14f, -0.04f,
-            0.05f, 0.16f, 0.26f, 0.37f, 0.48f, 0.59f, 0.69f, 0.79f, 0.89f, 0.99f
-    };
-    private static final float[] BRISTLE_THICK = {
-            0.55f, 0.80f, 0.65f, 1.00f, 0.72f, 1.12f, 0.85f, 1.05f, 0.90f, 1.15f,
-            1.10f, 0.88f, 1.08f, 0.78f, 1.10f, 0.70f, 0.96f, 0.64f, 0.82f, 0.52f
-    };
-    private static final float[] BRISTLE_ALPHA = {
-            0.48f, 0.75f, 0.56f, 0.92f, 0.62f, 0.98f, 0.72f, 0.95f, 0.80f, 1.00f,
-            0.96f, 0.74f, 0.98f, 0.68f, 0.94f, 0.60f, 0.86f, 0.55f, 0.74f, 0.46f
-    };
-    private static final float[] BRISTLE_LEAD = {
-            -0.22f, 0.08f, -0.15f, 0.14f, -0.06f, 0.20f, -0.12f, 0.10f, 0.04f, 0.18f,
-            -0.04f, 0.15f, -0.10f, 0.06f, 0.19f, -0.14f, 0.11f, -0.18f, 0.05f, -0.24f
-    };
-
     private class SmoothStroker {
         private float mLastX = 0, mLastY = 0, mLastR = -1;
-        private float mDirX = 0.82f, mDirY = -0.57f;
-        private float mStrokeDist = 0f;
         private int mPenColor = Color.BLACK;
         private int mPenType = TYPE_WHITEBOARD;
         private float mOpacity = 1.0f;
         private int mShape = SHAPE_CIRCLE;
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         int mBaseInkDensity = 0xff;
-        private final Path mTmpPath = new Path();
-        private final RectF mTmpPathBounds = new RectF();
-        private final float[] mBlobR = new float[14];
 
         private void refreshPaint() {
             if (mPenColor == 0) {
@@ -547,14 +473,6 @@ public class Slate extends View {
                     mShape = SHAPE_HIGHLIGHTER;
                     mBaseInkDensity = 0x26;
                     break;
-                case TYPE_BRISTLES:
-                    mShape = SHAPE_BRISTLES;
-                    mBaseInkDensity = 0x86;
-                    break;
-                case TYPE_LEAKY_FOUNTAIN:
-                    mShape = SHAPE_LEAKY_FOUNTAIN;
-                    mBaseInkDensity = 0xf4;
-                    break;
                 case TYPE_WHITEBOARD:
                 default:
                     mShape = SHAPE_CIRCLE;
@@ -567,9 +485,6 @@ public class Slate extends View {
         public void reset() {
             mLastX = mLastY = 0;
             mLastR = -1;
-            mDirX = 0.82f;
-            mDirY = -0.57f;
-            mStrokeDist = 0f;
         }
 
         final float dist(float x1, float y1, float x2, float y2) {
@@ -579,34 +494,6 @@ public class Slate extends View {
         }
 
         private final RectF tmpRF = new RectF();
-
-        private void drawCalligraphyNib(CanvasLite c, float x, float y, float r, float pressureNorm, RectF dirty) {
-            final float major = Math.max(1.2f, r * 1.18f);
-            final float minor = Math.max(0.65f, r * 0.34f * (0.75f + 0.5f * pressureNorm));
-            final float cosA = 0.7880f;
-            final float sinA = -0.6157f;
-            final float ax = major * cosA;
-            final float ay = major * sinA;
-            final float bx = -minor * sinA;
-            final float by = minor * cosA;
-
-            mTmpPath.reset();
-            mTmpPath.moveTo(x + ax, y + ay);
-            mTmpPath.quadTo(x + ax + bx, y + ay + by, x + bx, y + by);
-            mTmpPath.quadTo(x - ax + bx, y - ay + by, x - ax, y - ay);
-            mTmpPath.quadTo(x - ax - bx, y - ay - by, x - bx, y - by);
-            mTmpPath.quadTo(x + ax - bx, y + ay - by, x + ax, y + ay);
-            mTmpPath.close();
-
-            if (c instanceof TiledBitmapCanvas) {
-                mTmpPath.computeBounds(mTmpPathBounds, true);
-                ((TiledBitmapCanvas) c).drawPath(mTmpPath, mTmpPathBounds, mPaint);
-                dirty.union(mTmpPathBounds);
-            } else {
-                c.drawCircle(x, y, Math.max(major, minor), mPaint);
-                dirty.union(x - major, y - major, x + major, y + major);
-            }
-        }
 
         final void drawStrokePoint(CanvasLite c, float x, float y, float r, float pressureNorm, RectF dirty) {
             switch (mShape) {
@@ -636,59 +523,6 @@ public class Slate extends View {
                     dirty.union(x - r - 2f, y - r - 2f, x + r + 2f, y + r + 2f);
                     break;
                 }
-                case SHAPE_BRISTLES: {
-                    if (mPenColor == 0) {
-                        c.drawCircle(x, y, r, mPaint);
-                        dirty.union(x - r, y - r, x + r, y + r);
-                    } else {
-                        final float perpX = -mDirY;
-                        final float perpY = mDirX;
-                        final float spread = r * (0.82f + 0.32f * pressureNorm);
-                        final int savedAlpha = mPaint.getAlpha();
-                        for (int k = 0; k < BRISTLE_COUNT; k++) {
-                            if (pressureNorm < 0.18f && BRISTLE_ALPHA[k] < 0.52f) continue;
-                            float flutter = (float) Math.sin(mStrokeDist * 0.14f + k * 1.7f) * (r * 0.045f);
-                            float lat = BRISTLE_OFFSETS[k] * spread + flutter;
-                            float lon = BRISTLE_LEAD[k] * r * 0.45f;
-                            float bx = x + perpX * lat + mDirX * lon;
-                            float by = y + perpY * lat + mDirY * lon;
-                            float br = Math.max(0.65f, r * 0.095f * BRISTLE_THICK[k] * (0.85f + 0.25f * pressureNorm));
-                            int bAlpha = Math.max(6, Math.round(savedAlpha * BRISTLE_ALPHA[k] * (0.68f + 0.32f * pressureNorm)));
-                            mPaint.setAlpha(bAlpha);
-                            c.drawCircle(bx, by, br, mPaint);
-                        }
-                        mPaint.setAlpha(savedAlpha);
-                        float pad = spread + r * 0.35f + 2f;
-                        dirty.union(x - pad, y - pad, x + pad, y + pad);
-                    }
-                    break;
-                }
-                case SHAPE_LEAKY_FOUNTAIN: {
-                    if (mPenColor == 0) {
-                        c.drawCircle(x, y, r, mPaint);
-                        dirty.union(x - r, y - r, x + r, y + r);
-                    } else {
-                        drawCalligraphyNib(c, x, y, r, pressureNorm, dirty);
-                        // Occasional subtle ink leak bead / micro-speck along strokes
-                        if (mLastR < 0) {
-                            float poolR = Math.max(1.2f, r * 0.58f);
-                            c.drawCircle(x, y, poolR, mPaint);
-                            dirty.union(x - poolR, y - poolR, x + poolR, y + poolR);
-                        } else if (mGrainRandom.nextFloat() < 0.022f) {
-                            float ang = mGrainRandom.nextFloat() * 6.283185f;
-                            float distOff = r * (0.6f + mGrainRandom.nextFloat() * 1.3f);
-                            float dx = x + (float) Math.cos(ang) * distOff;
-                            float dy = y + (float) Math.sin(ang) * distOff;
-                            float dr = Math.max(0.6f, r * (0.12f + mGrainRandom.nextFloat() * 0.26f));
-                            int savedAlpha = mPaint.getAlpha();
-                            mPaint.setAlpha(Math.max(12, Math.round(savedAlpha * (0.65f + 0.35f * mGrainRandom.nextFloat()))));
-                            c.drawCircle(dx, dy, dr, mPaint);
-                            mPaint.setAlpha(savedAlpha);
-                            dirty.union(dx - dr - 1f, dy - dr - 1f, dx + dr + 1f, dy + dr + 1f);
-                        }
-                    }
-                    break;
-                }
                 case SHAPE_BITMAP_AIRBRUSH:
                     tmpRF.set(x - r, y - r, x + r, y + r);
                     if (mAirbrushBits != null && mAirbrushBitsFrame != null) {
@@ -715,147 +549,6 @@ public class Slate extends View {
             }
         }
 
-        public RectF drawInkSplatter(CanvasLite c, float x, float y, float r, float pressureNorm) {
-            final RectF dirty = tmpDirtyRectF;
-            dirty.setEmpty();
-            if (mPenColor == 0) {
-                return dirty;
-            }
-
-            final int savedAlpha = mPaint.getAlpha();
-            final float baseR = Math.max(4.5f, r * (1.15f + 0.55f * pressureNorm));
-            final float splashBias = mGrainRandom.nextFloat() * 6.283185f;
-
-            // 1. Irregular organic central ink puddle using smooth undulating Bezier lobes
-            final int lobes = mBlobR.length;
-            final float[] px = new float[lobes];
-            final float[] py = new float[lobes];
-            for (int i = 0; i < lobes; i++) {
-                float a = (i * 6.283185f) / lobes + (mGrainRandom.nextFloat() - 0.5f) * 0.18f;
-                float rr = baseR * (0.62f + mGrainRandom.nextFloat() * 0.68f);
-                if (i % 2 == 0) rr *= 1.15f;
-                mBlobR[i] = rr;
-                px[i] = x + (float) Math.cos(a) * rr;
-                py[i] = y + (float) Math.sin(a) * rr;
-            }
-            mTmpPath.reset();
-            float startMidX = (px[lobes - 1] + px[0]) * 0.5f;
-            float startMidY = (py[lobes - 1] + py[0]) * 0.5f;
-            mTmpPath.moveTo(startMidX, startMidY);
-            for (int i = 0; i < lobes; i++) {
-                int next = (i + 1) % lobes;
-                float midX = (px[i] + px[next]) * 0.5f;
-                float midY = (py[i] + py[next]) * 0.5f;
-                mTmpPath.quadTo(px[i], py[i], midX, midY);
-            }
-            mTmpPath.close();
-
-            mPaint.setAlpha(Math.max(20, Math.round(savedAlpha * 0.96f)));
-            if (c instanceof TiledBitmapCanvas) {
-                mTmpPath.computeBounds(mTmpPathBounds, true);
-                ((TiledBitmapCanvas) c).drawPath(mTmpPath, mTmpPathBounds, mPaint);
-                dirty.union(mTmpPathBounds);
-            } else {
-                c.drawCircle(x, y, baseR, mPaint);
-                dirty.union(x - baseR, y - baseR, x + baseR, y + baseR);
-            }
-
-            // 2. Crown tendrils radiating sharply off the ink puddle edge
-            final int tendrilCount = 5 + mGrainRandom.nextInt(4);
-            for (int i = 0; i < tendrilCount; i++) {
-                float ang = (i * 6.283185f) / tendrilCount + (mGrainRandom.nextFloat() - 0.5f) * 0.45f;
-                float len = baseR * (1.35f + mGrainRandom.nextFloat() * 1.15f);
-                float baseHalfW = baseR * (0.14f + mGrainRandom.nextFloat() * 0.14f);
-                float cosA = (float) Math.cos(ang);
-                float sinA = (float) Math.sin(ang);
-                float perpX = -sinA;
-                float perpY = cosA;
-
-                float tipX = x + cosA * len;
-                float tipY = y + sinA * len;
-                float rootX = x + cosA * (baseR * 0.55f);
-                float rootY = y + sinA * (baseR * 0.55f);
-                float midX = x + cosA * (len * 0.62f) + perpX * ((mGrainRandom.nextFloat() - 0.5f) * baseR * 0.16f);
-                float midY = y + sinA * (len * 0.62f) + perpY * ((mGrainRandom.nextFloat() - 0.5f) * baseR * 0.16f);
-
-                mTmpPath.reset();
-                mTmpPath.moveTo(rootX + perpX * baseHalfW, rootY + perpY * baseHalfW);
-                mTmpPath.quadTo(midX + perpX * (baseHalfW * 0.25f), midY + perpY * (baseHalfW * 0.25f), tipX, tipY);
-                mTmpPath.quadTo(midX - perpX * (baseHalfW * 0.25f), midY - perpY * (baseHalfW * 0.25f),
-                        rootX - perpX * baseHalfW, rootY - perpY * baseHalfW);
-                mTmpPath.close();
-
-                if (c instanceof TiledBitmapCanvas) {
-                    mTmpPath.computeBounds(mTmpPathBounds, true);
-                    ((TiledBitmapCanvas) c).drawPath(mTmpPath, mTmpPathBounds, mPaint);
-                    dirty.union(mTmpPathBounds);
-                }
-                float tipBeadR = Math.max(0.9f, baseR * (0.11f + mGrainRandom.nextFloat() * 0.10f));
-                c.drawCircle(tipX, tipY, tipBeadR, mPaint);
-                dirty.union(tipX - tipBeadR, tipY - tipBeadR, tipX + tipBeadR, tipY + tipBeadR);
-            }
-
-            // 3. Directional flung ink splash streaks (teardrop trajectories)
-            final int streakCount = 3 + mGrainRandom.nextInt(3);
-            for (int i = 0; i < streakCount; i++) {
-                float ang = splashBias + (mGrainRandom.nextFloat() - 0.5f) * 2.1f;
-                float startDist = baseR * (0.85f + mGrainRandom.nextFloat() * 0.35f);
-                float reach = baseR * (1.9f + mGrainRandom.nextFloat() * 2.5f);
-                float cosA = (float) Math.cos(ang);
-                float sinA = (float) Math.sin(ang);
-                float perpX = -sinA;
-                float perpY = cosA;
-
-                float sx = x + cosA * startDist;
-                float sy = y + sinA * startDist;
-                float ex = x + cosA * reach;
-                float ey = y + sinA * reach;
-                float headR = Math.max(1.2f, baseR * (0.16f + mGrainRandom.nextFloat() * 0.18f));
-                float neckW = headR * 0.30f;
-
-                mTmpPath.reset();
-                mTmpPath.moveTo(sx + perpX * neckW, sy + perpY * neckW);
-                mTmpPath.lineTo(ex + perpX * (headR * 0.85f), ey + perpY * (headR * 0.85f));
-                mTmpPath.quadTo(ex + cosA * (headR * 1.1f), ey + sinA * (headR * 1.1f),
-                        ex - perpX * (headR * 0.85f), ey - perpY * (headR * 0.85f));
-                mTmpPath.lineTo(sx - perpX * neckW, sy - perpY * neckW);
-                mTmpPath.close();
-
-                mPaint.setAlpha(Math.max(16, Math.round(savedAlpha * (0.82f + 0.18f * mGrainRandom.nextFloat()))));
-                if (c instanceof TiledBitmapCanvas) {
-                    mTmpPath.computeBounds(mTmpPathBounds, true);
-                    ((TiledBitmapCanvas) c).drawPath(mTmpPath, mTmpPathBounds, mPaint);
-                    dirty.union(mTmpPathBounds);
-                } else {
-                    c.drawCircle(ex, ey, headR, mPaint);
-                    dirty.union(ex - headR, ey - headR, ex + headR, ey + headR);
-                }
-            }
-
-            // 4. Medium and fine spray satellite ink droplets
-            final int dropCount = 18 + mGrainRandom.nextInt(14);
-            for (int i = 0; i < dropCount; i++) {
-                boolean biased = (i % 3 != 0);
-                float ang = biased
-                        ? splashBias + (mGrainRandom.nextFloat() - 0.5f) * 2.6f
-                        : mGrainRandom.nextFloat() * 6.283185f;
-                float t = mGrainRandom.nextFloat();
-                // Power distribution: fewer medium drops near center, many fine specks further out
-                float dist = baseR * (1.25f + (t * t) * 4.8f);
-                float dropR = Math.max(0.6f, baseR * (0.28f - 0.22f * t) * (0.65f + 0.6f * mGrainRandom.nextFloat()));
-                float dx = x + (float) Math.cos(ang) * dist;
-                float dy = y + (float) Math.sin(ang) * dist;
-
-                float alphaFactor = (0.62f + 0.38f * (1f - t * 0.5f));
-                mPaint.setAlpha(Math.max(12, Math.round(savedAlpha * alphaFactor)));
-                c.drawCircle(dx, dy, dropR, mPaint);
-                dirty.union(dx - dropR - 1f, dy - dropR - 1f, dx + dropR + 1f, dy + dropR + 1f);
-            }
-
-            mPaint.setAlpha(savedAlpha);
-            return dirty;
-        }
-
         private final RectF tmpDirtyRectF = new RectF();
 
         public RectF strokeTo(CanvasLite c, float x, float y, float r, float pressureNorm) {
@@ -866,17 +559,6 @@ public class Slate extends View {
                 drawStrokePoint(c, x, y, r, pressureNorm, dirty);
             } else {
                 float lastLen = dist(mLastX, mLastY, x, y);
-                if (mShape == SHAPE_BRISTLES && lastLen > 0.25f) {
-                    float nx = (x - mLastX) / lastLen;
-                    float ny = (y - mLastY) / lastLen;
-                    float bx = lerp(mDirX, nx, 0.38f);
-                    float by = lerp(mDirY, ny, 0.38f);
-                    float bLen = (float) Math.hypot(bx, by);
-                    if (bLen > 0.001f) {
-                        mDirX = bx / bLen;
-                        mDirY = by / bLen;
-                    }
-                }
                 float d = 0;
                 while (d <= lastLen) {
                     float frac = d == 0 || lastLen == 0 ? 0 : (d / lastLen);
@@ -885,21 +567,14 @@ public class Slate extends View {
                     float yi = lerp(mLastY, y, frac);
                     drawStrokePoint(c, xi, yi, ri, pressureNorm, dirty);
 
-                    final float step;
-                    if (mShape == SHAPE_BRISTLES) {
-                        step = Math.max(0.85f, Math.min(2.0f, ri * 0.11f));
+                    final float minStep = 1f;
+                    final float thresh = 16f;
+                    final float slope = 0.1f;
+                    if (ri <= thresh) {
+                        d += minStep;
                     } else {
-                        final float minStep = 1f;
-                        final float thresh = 16f;
-                        final float slope = 0.1f;
-                        if (ri <= thresh) {
-                            step = minStep;
-                        } else {
-                            step = (float) Math.sqrt(slope * Math.pow(ri - thresh, 2) + minStep);
-                        }
+                        d += Math.sqrt(slope * Math.pow(ri - thresh, 2) + minStep);
                     }
-                    d += step;
-                    mStrokeDist += step;
                 }
             }
 
@@ -1207,6 +882,22 @@ public class Slate extends View {
 
     public int getToolMode() {
         return mToolMode;
+    }
+
+    public void setFillTolerance(float tolerance) {
+        mFillTolerance = clamp(0.05f, 0.85f, tolerance);
+    }
+
+    public float getFillTolerance() {
+        return mFillTolerance;
+    }
+
+    public void setFillFeather(float feather) {
+        mFillFeather = clamp(0.0f, 1.0f, feather);
+    }
+
+    public float getFillFeather() {
+        return mFillFeather;
     }
 
     public void setSymmetryMode(int mode) {
@@ -1912,8 +1603,16 @@ public class Slate extends View {
         }
 
         if (mHovering && mHoverX >= 0 && mHoverY >= 0 && mToolMode != TOOL_PAN_ZOOM) {
-            float radiusPx = Math.max(3f, mRadiusMax * getZoomScale());
-            canvas.drawCircle(mHoverX, mHoverY, radiusPx, mHoverPaint);
+            if (mToolMode == TOOL_FILL) {
+                float dp = getResources().getDisplayMetrics().density;
+                float r = Math.max(4f, 5f * dp);
+                canvas.drawCircle(mHoverX, mHoverY, r, mHoverPaint);
+                canvas.drawLine(mHoverX - r * 1.6f, mHoverY, mHoverX + r * 1.6f, mHoverY, mHoverPaint);
+                canvas.drawLine(mHoverX, mHoverY - r * 1.6f, mHoverX, mHoverY + r * 1.6f, mHoverPaint);
+            } else {
+                float radiusPx = Math.max(3f, mRadiusMax * getZoomScale());
+                canvas.drawCircle(mHoverX, mHoverY, radiusPx, mHoverPaint);
+            }
         }
 
         if (mDebugFlags != 0) {
@@ -1942,37 +1641,148 @@ public class Slate extends View {
         }
     }
 
-    private void drawGuidesAndSymmetry(Canvas canvas) {
-        if (mGuideMode != GUIDE_NONE) {
-            mGuidePaint.setColor(mPaperStyle.isDark() ? 0x33CBD5E1 : 0x26475569);
-            if (mGuideMode == GUIDE_DOT_GRID) {
-                final int spacing = 48;
-                final float dotR = 2f / Math.max(0.5f, getZoomScale());
-                for (int y = spacing; y < mCanvasHeight; y += spacing) {
-                    for (int x = spacing; x < mCanvasWidth; x += spacing) {
-                        canvas.drawCircle(x, y, dotR, mGuidePaint);
+    private void ensureGuideGeometry() {
+        if (mGuideMode == GUIDE_NONE || mCanvasWidth <= 0 || mCanvasHeight <= 0) return;
+        if (mCachedGuideMode == mGuideMode
+                && mCachedGuideWidth == mCanvasWidth
+                && mCachedGuideHeight == mCanvasHeight) {
+            return;
+        }
+
+        mCachedGuideMode = mGuideMode;
+        mCachedGuideWidth = mCanvasWidth;
+        mCachedGuideHeight = mCanvasHeight;
+        mGuidePrimaryPath.reset();
+        mGuideSecondaryPath.reset();
+        mGuideDotPoints = null;
+
+        final float dp = Math.max(1f, getResources().getDisplayMetrics().density);
+
+        if (mGuideMode == GUIDE_DOT_GRID) {
+            final int spacing = Math.max(36, Math.round(24f * dp));
+            int cols = Math.max(0, (mCanvasWidth - 1) / spacing);
+            int rows = Math.max(0, (mCanvasHeight - 1) / spacing);
+            int count = cols * rows;
+            if (count > 0) {
+                float[] pts = new float[count * 2];
+                int idx = 0;
+                for (int r = 1; r <= rows; r++) {
+                    float y = r * spacing;
+                    for (int c = 1; c <= cols; c++) {
+                        pts[idx++] = c * spacing;
+                        pts[idx++] = y;
                     }
                 }
-            } else if (mGuideMode == GUIDE_SQUARE_GRID) {
-                final int spacing = 64;
-                mGuidePaint.setStrokeWidth(1f / Math.max(0.5f, getZoomScale()));
-                for (int x = spacing; x < mCanvasWidth; x += spacing) {
-                    canvas.drawLine(x, 0, x, mCanvasHeight, mGuidePaint);
-                }
-                for (int y = spacing; y < mCanvasHeight; y += spacing) {
-                    canvas.drawLine(0, y, mCanvasWidth, y, mGuidePaint);
-                }
-            } else if (mGuideMode == GUIDE_THIRDS) {
-                mGuidePaint.setStrokeWidth(1.5f / Math.max(0.5f, getZoomScale()));
-                canvas.drawLine(mCanvasWidth / 3f, 0, mCanvasWidth / 3f, mCanvasHeight, mGuidePaint);
-                canvas.drawLine(2f * mCanvasWidth / 3f, 0, 2f * mCanvasWidth / 3f, mCanvasHeight, mGuidePaint);
-                canvas.drawLine(0, mCanvasHeight / 3f, mCanvasWidth, mCanvasHeight / 3f, mGuidePaint);
-                canvas.drawLine(0, 2f * mCanvasHeight / 3f, mCanvasWidth, 2f * mCanvasHeight / 3f, mGuidePaint);
+                mGuideDotPoints = pts;
             }
+        } else if (mGuideMode == GUIDE_SQUARE_GRID) {
+            final int spacing = Math.max(44, Math.round(32f * dp));
+            for (int x = spacing; x < mCanvasWidth; x += spacing) {
+                mGuidePrimaryPath.moveTo(x, 0f);
+                mGuidePrimaryPath.lineTo(x, mCanvasHeight);
+            }
+            for (int y = spacing; y < mCanvasHeight; y += spacing) {
+                mGuidePrimaryPath.moveTo(0f, y);
+                mGuidePrimaryPath.lineTo(mCanvasWidth, y);
+            }
+        } else if (mGuideMode == GUIDE_HEX_ISOMETRIC) {
+            final float radius = clamp(48f, 140f, 34f * dp);
+            final float dx = (float) (Math.sqrt(3.0) * radius);
+            final float dy = 1.5f * radius;
+            final float halfW = dx * 0.5f;
+            final float halfR = radius * 0.5f;
+
+            final int maxRow = (int) Math.ceil(mCanvasHeight / dy) + 1;
+            final int maxCol = (int) Math.ceil(mCanvasWidth / dx) + 1;
+            for (int row = -1; row <= maxRow; row++) {
+                final float cy = row * dy;
+                final float rowOffsetX = ((row & 1) == 0) ? 0f : halfW;
+                for (int col = -1; col <= maxCol; col++) {
+                    final float cx = col * dx + rowOffsetX;
+                    final float v0x = cx;
+                    final float v0y = cy - radius;
+                    final float v1x = cx + halfW;
+                    final float v1y = cy - halfR;
+                    final float v2x = cx + halfW;
+                    final float v2y = cy + halfR;
+                    final float v3x = cx;
+                    final float v3y = cy + radius;
+                    final float v4x = cx - halfW;
+                    final float v4y = cy + halfR;
+                    final float v5x = cx - halfW;
+                    final float v5y = cy - halfR;
+
+                    // Draw 3 unique edges per hex so shared edges never overlap
+                    mGuidePrimaryPath.moveTo(v0x, v0y);
+                    mGuidePrimaryPath.lineTo(v1x, v1y);
+                    mGuidePrimaryPath.lineTo(v2x, v2y);
+                    mGuidePrimaryPath.lineTo(v3x, v3y);
+
+                    // Isometric triangle inset lines (3 axes meeting at hex center)
+                    mGuideSecondaryPath.moveTo(v0x, v0y);
+                    mGuideSecondaryPath.lineTo(v3x, v3y);
+                    mGuideSecondaryPath.moveTo(v1x, v1y);
+                    mGuideSecondaryPath.lineTo(v4x, v4y);
+                    mGuideSecondaryPath.moveTo(v2x, v2y);
+                    mGuideSecondaryPath.lineTo(v5x, v5y);
+                }
+            }
+        } else if (mGuideMode == GUIDE_THIRDS) {
+            mGuidePrimaryPath.moveTo(mCanvasWidth / 3f, 0f);
+            mGuidePrimaryPath.lineTo(mCanvasWidth / 3f, mCanvasHeight);
+            mGuidePrimaryPath.moveTo(2f * mCanvasWidth / 3f, 0f);
+            mGuidePrimaryPath.lineTo(2f * mCanvasWidth / 3f, mCanvasHeight);
+            mGuidePrimaryPath.moveTo(0f, mCanvasHeight / 3f);
+            mGuidePrimaryPath.lineTo(mCanvasWidth, mCanvasHeight / 3f);
+            mGuidePrimaryPath.moveTo(0f, 2f * mCanvasHeight / 3f);
+            mGuidePrimaryPath.lineTo(mCanvasWidth, 2f * mCanvasHeight / 3f);
+        }
+    }
+
+    private void drawGuidesAndSymmetry(Canvas canvas) {
+        if (mGuideMode != GUIDE_NONE) {
+            ensureGuideGeometry();
+            final float dp = Math.max(1f, getResources().getDisplayMetrics().density);
+            final float invScale = 1f / Math.max(0.45f, getZoomScale());
+            final int primaryColor = mPaperStyle.isDark() ? 0x8CE2E8F0 : 0x7A334155;
+            final int secondaryColor = mPaperStyle.isDark() ? 0x54CBD5E1 : 0x4A475569;
+
+            canvas.save();
+            canvas.clipRect(0f, 0f, mCanvasWidth, mCanvasHeight);
+
+            if (mGuideMode == GUIDE_DOT_GRID) {
+                if (mGuideDotPoints != null && mGuideDotPoints.length >= 2) {
+                    mGuidePaint.setColor(primaryColor);
+                    mGuidePaint.setStyle(Paint.Style.STROKE);
+                    mGuidePaint.setStrokeCap(Paint.Cap.ROUND);
+                    mGuidePaint.setStrokeWidth(Math.max(3.5f, 2.3f * dp) * invScale);
+                    canvas.drawPoints(mGuideDotPoints, mGuidePaint);
+                }
+            } else if (mGuideMode == GUIDE_HEX_ISOMETRIC) {
+                mGuidePaint.setStyle(Paint.Style.STROKE);
+                mGuidePaint.setStrokeCap(Paint.Cap.ROUND);
+                mGuidePaint.setColor(secondaryColor);
+                mGuidePaint.setStrokeWidth(Math.max(1.2f, 0.85f * dp) * invScale);
+                canvas.drawPath(mGuideSecondaryPath, mGuidePaint);
+
+                mGuidePaint.setColor(primaryColor);
+                mGuidePaint.setStrokeWidth(Math.max(1.8f, 1.3f * dp) * invScale);
+                canvas.drawPath(mGuidePrimaryPath, mGuidePaint);
+            } else {
+                mGuidePaint.setStyle(Paint.Style.STROKE);
+                mGuidePaint.setStrokeCap(Paint.Cap.BUTT);
+                mGuidePaint.setColor(primaryColor);
+                float baseDp = (mGuideMode == GUIDE_THIRDS) ? 1.5f : 1.15f;
+                mGuidePaint.setStrokeWidth(Math.max(1.6f, baseDp * dp) * invScale);
+                canvas.drawPath(mGuidePrimaryPath, mGuidePaint);
+            }
+
+            canvas.restore();
         }
 
         if (mSymmetryMode != SYMMETRY_NONE) {
-            mSymmetryPaint.setStrokeWidth(2f / Math.max(0.5f, getZoomScale()));
+            final float dp = Math.max(1f, getResources().getDisplayMetrics().density);
+            mSymmetryPaint.setStrokeWidth(Math.max(2f, 1.5f * dp) / Math.max(0.45f, getZoomScale()));
             if (mSymmetryMode == SYMMETRY_VERTICAL || mSymmetryMode == SYMMETRY_QUADRANT) {
                 canvas.drawLine(mCanvasWidth * 0.5f, 0, mCanvasWidth * 0.5f, mCanvasHeight, mSymmetryPaint);
             }
@@ -2161,6 +1971,14 @@ public class Slate extends View {
             return true;
         }
 
+        // Fill tool
+        if (mToolMode == TOOL_FILL) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                performFloodFillAt(event.getX(), event.getY());
+            }
+            return true;
+        }
+
         // Stylus buttons / eraser tip handling
         if (action == MotionEvent.ACTION_DOWN) {
             mLastButtons = 0;
@@ -2210,11 +2028,6 @@ public class Slate extends View {
         mLastButtons = mButtons;
         mEmpty = false;
 
-        final float tapSlop = Math.max(18f, mTouchSlop * 1.15f);
-        final boolean leakyTapEnabled = (mPenType == TYPE_LEAKY_FOUNTAIN
-                && mToolMode == TOOL_BRUSH
-                && !mTemporaryEraserActive);
-
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int j = event.getActionIndex();
             int pid = event.getPointerId(j);
@@ -2222,12 +2035,9 @@ public class Slate extends View {
             if (!mStylusOnlyMode || tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
                 MarkersPlotter plotter = allocatePlotterForPointer(pid);
                 if (plotter != null) {
-                    float sx = event.getX(j);
-                    float sy = event.getY(j);
-                    plotter.beginGesture(sx, sy, time);
                     mTmpSpot.update(
-                            sx,
-                            sy,
+                            event.getX(j),
+                            event.getY(j),
                             event.getSize(j),
                             event.getPressure(j) + (tool == MotionEvent.TOOL_TYPE_STYLUS ? 0f : event.getSize(j)),
                             time,
@@ -2242,12 +2052,9 @@ public class Slate extends View {
             MarkersPlotter plotter = findPlotterForPointer(pid);
             if (plotter != null) {
                 final int tool = getToolTypeCompat(event, j);
-                float sx = event.getX(j);
-                float sy = event.getY(j);
-                plotter.trackScreenMove(sx, sy);
                 mTmpSpot.update(
-                        sx,
-                        sy,
+                        event.getX(j),
+                        event.getY(j),
                         event.getSize(j),
                         event.getPressure(j) + (tool == MotionEvent.TOOL_TYPE_STYLUS ? 0f : event.getSize(j)),
                         time,
@@ -2255,9 +2062,6 @@ public class Slate extends View {
                 );
                 plotter.add(mTmpSpot);
                 plotter.finish(time);
-                if (leakyTapEnabled && plotter.isTap(time, tapSlop)) {
-                    plotter.dropTapSplatter();
-                }
                 releasePlotterForPointer(pid);
             }
         } else if (action == MotionEvent.ACTION_MOVE) {
@@ -2271,17 +2075,11 @@ public class Slate extends View {
                     MarkersPlotter plotter = findPlotterForPointer(pid);
                     if (plotter == null) {
                         plotter = allocatePlotterForPointer(pid);
-                        if (plotter != null) {
-                            plotter.beginGesture(event.getHistoricalX(j, i), event.getHistoricalY(j, i), event.getHistoricalEventTime(i));
-                        }
                     }
                     if (plotter == null) continue;
-                    float hx = event.getHistoricalX(j, i);
-                    float hy = event.getHistoricalY(j, i);
-                    plotter.trackScreenMove(hx, hy);
                     mTmpSpot.update(
-                            hx,
-                            hy,
+                            event.getHistoricalX(j, i),
+                            event.getHistoricalY(j, i),
                             event.getHistoricalSize(j, i),
                             event.getHistoricalPressure(j, i)
                                     + (tool == MotionEvent.TOOL_TYPE_STYLUS ? 0f : event.getHistoricalSize(j, i)),
@@ -2300,17 +2098,11 @@ public class Slate extends View {
                 MarkersPlotter plotter = findPlotterForPointer(pid);
                 if (plotter == null) {
                     plotter = allocatePlotterForPointer(pid);
-                    if (plotter != null) {
-                        plotter.beginGesture(event.getX(j), event.getY(j), time);
-                    }
                 }
                 if (plotter == null) continue;
-                float sx = event.getX(j);
-                float sy = event.getY(j);
-                plotter.trackScreenMove(sx, sy);
                 mTmpSpot.update(
-                        sx,
-                        sy,
+                        event.getX(j),
+                        event.getY(j),
                         event.getSize(j),
                         event.getPressure(j) + (tool == MotionEvent.TOOL_TYPE_STYLUS ? 0f : event.getSize(j)),
                         time,
@@ -2357,6 +2149,77 @@ public class Slate extends View {
         if (r == null || r.isEmpty()) return;
         invalidateCompositeRect(r);
         invalidate();
+    }
+
+    private void performFloodFillAt(float screenX, float screenY) {
+        if (mCanvasWidth <= 0 || mCanvasHeight <= 0) return;
+        LayerEntry active = getActiveLayer();
+        if (active == null || active.tiledCanvas == null) return;
+        if (active.locked || !active.visible) {
+            notifyMessage(active.locked ? "Active layer is locked" : "Active layer is hidden");
+            return;
+        }
+
+        float[] pt = new float[]{screenX - mPanX, screenY - mPanY};
+        mZoomMatrixInv.mapPoints(pt);
+        int docX = Math.round(pt[0]);
+        int docY = Math.round(pt[1]);
+        if (docX < 0 || docY < 0 || docX >= mCanvasWidth || docY >= mCanvasHeight) {
+            return;
+        }
+
+        commitStroke();
+
+        List<int[]> seeds = new ArrayList<>(4);
+        seeds.add(new int[]{docX, docY});
+        int mirrorX = mCanvasWidth - 1 - docX;
+        int mirrorY = mCanvasHeight - 1 - docY;
+        if (mSymmetryMode == SYMMETRY_VERTICAL || mSymmetryMode == SYMMETRY_QUADRANT) {
+            seeds.add(new int[]{mirrorX, docY});
+        }
+        if (mSymmetryMode == SYMMETRY_HORIZONTAL || mSymmetryMode == SYMMETRY_QUADRANT) {
+            seeds.add(new int[]{docX, mirrorY});
+        }
+        if (mSymmetryMode == SYMMETRY_QUADRANT) {
+            seeds.add(new int[]{mirrorX, mirrorY});
+        }
+
+        int fillAlpha = Math.max(1, Math.min(255, Math.round(clamp(0.05f, 1.0f, mPenOpacity) * 255f)));
+        int fillArgb = (mPenColor & 0x00FFFFFF) | (fillAlpha << 24);
+
+        Bitmap layerBmp = null;
+        FloodFiller.Result result = null;
+        try {
+            layerBmp = active.tiledCanvas.toBitmap();
+            result = FloodFiller.fill(layerBmp, seeds, fillArgb, mFillTolerance, mFillFeather);
+        } finally {
+            if (layerBmp != null && !layerBmp.isRecycled()) {
+                layerBmp.recycle();
+            }
+        }
+
+        if (result == null || result.patchBitmap == null) {
+            return;
+        }
+
+        try {
+            Paint srcPaint = new Paint();
+            srcPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+            srcPaint.setFilterBitmap(false);
+            Rect srcRect = new Rect(0, 0, result.patchBitmap.getWidth(), result.patchBitmap.getHeight());
+            RectF dstRect = new RectF(result.dirtyRect);
+            active.tiledCanvas.drawBitmap(result.patchBitmap, srcRect, dstRect, srcPaint);
+            active.tiledCanvas.commit();
+            mEmpty = false;
+            updateThumbnail(active);
+            invalidateCompositeRect(dstRect);
+            invalidate();
+            notifyStateChanged();
+        } finally {
+            if (!result.patchBitmap.isRecycled()) {
+                result.patchBitmap.recycle();
+            }
+        }
     }
 
     public void setZoomMode(boolean b) {

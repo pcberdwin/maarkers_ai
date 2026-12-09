@@ -328,7 +328,7 @@ fun AboutStudioDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Tips:\n• Select the Hand tool to pan & pinch-to-zoom\n• Paint with up to 10 fingers at once using multitouch\n• Tap with Leaky Pen to drop realistic ink splatters\n• Tap the active color dot for HSV, Hex, and saved palettes",
+                    "Tips:\n• Select Fill to flood areas cleanly along pen strokes; tap Fill again for Tolerance & Feather\n• Select the Hand tool to pan & pinch-to-zoom\n• Paint with up to 10 fingers at once using multitouch\n• Tap the active color dot for HSV, Hex, and saved palettes\n• Use Layers for multi-pass sketches & photo tracing",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

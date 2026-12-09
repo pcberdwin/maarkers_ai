@@ -68,6 +68,8 @@ data class StudioUiState(
     val stylusOnlyMode: Boolean = false,
     val twoFingerGestures: Boolean = true,
     val themeMode: StudioThemeMode = StudioThemeMode.SYSTEM,
+    val fillTolerance: Float = 0.22f,
+    val fillFeather: Float = 0.75f,
     val showPressureHud: Boolean = false,
     val pressureTelemetry: PressureTelemetry = PressureTelemetry()
 )
@@ -88,6 +90,7 @@ class MarkersStudioViewModel(application: Application) : AndroidViewModel(applic
 
     private var slateRef: Slate? = null
     private var wipLoaded = false
+    private var returnToolAfterEyedropper: ToolMode = ToolMode.BRUSH
 
     private fun loadInitialState(): StudioUiState {
         val prefs = DrawingStorageManager.loadPreferences(appContext)
@@ -103,7 +106,9 @@ class MarkersStudioViewModel(application: Application) : AndroidViewModel(applic
             customSwatches = prefs.customSwatches,
             stylusOnlyMode = prefs.stylusOnlyMode,
             twoFingerGestures = prefs.twoFingerGestures,
-            themeMode = prefs.themeMode
+            themeMode = prefs.themeMode,
+            fillTolerance = prefs.fillTolerance,
+            fillFeather = prefs.fillFeather
         )
     }
 
@@ -123,7 +128,9 @@ class MarkersStudioViewModel(application: Application) : AndroidViewModel(applic
                 smoothingLevel = s.smoothingLevel,
                 stylusOnlyMode = s.stylusOnlyMode,
                 twoFingerGestures = s.twoFingerGestures,
-                themeMode = s.themeMode
+                themeMode = s.themeMode,
+                fillTolerance = s.fillTolerance,
+                fillFeather = s.fillFeather
             )
         )
     }
@@ -140,8 +147,9 @@ class MarkersStudioViewModel(application: Application) : AndroidViewModel(applic
             override fun onColorSampled(color: Int, finished: Boolean) {
                 if (finished) {
                     _uiState.update { it.copy(eyedropperPreviewColor = null) }
+                    val resumeTool = if (returnToolAfterEyedropper == ToolMode.FILL) ToolMode.FILL else ToolMode.BRUSH
                     selectColor(color)
-                    setToolMode(ToolMode.BRUSH)
+                    setToolMode(resumeTool)
                 } else {
                     _uiState.update { it.copy(eyedropperPreviewColor = color) }
                 }
@@ -185,6 +193,8 @@ class MarkersStudioViewModel(application: Application) : AndroidViewModel(applic
         slate.setPenType(s.brushType.id)
         slate.setPenSize(s.minWidth, s.maxWidth)
         slate.setPenOpacity(s.brushOpacity)
+        slate.setFillTolerance(s.fillTolerance)
+        slate.setFillFeather(s.fillFeather)
         slate.setPressureExponent(s.pressureExponent)
         slate.setSmoothingLevel(s.smoothingLevel)
         slate.setPenColor(s.activeColor)
@@ -269,7 +279,24 @@ class MarkersStudioViewModel(application: Application) : AndroidViewModel(applic
         slateRef?.recalibrateFingerPressure()
     }
 
+    fun setFillTolerance(tolerance: Float) {
+        val clamped = tolerance.coerceIn(0.05f, 0.85f)
+        _uiState.update { it.copy(fillTolerance = clamped) }
+        slateRef?.setFillTolerance(clamped)
+        persistPrefs()
+    }
+
+    fun setFillFeather(feather: Float) {
+        val clamped = feather.coerceIn(0.0f, 1.0f)
+        _uiState.update { it.copy(fillFeather = clamped) }
+        slateRef?.setFillFeather(clamped)
+        persistPrefs()
+    }
+
     fun setToolMode(mode: ToolMode) {
+        if (mode == ToolMode.EYEDROPPER && _uiState.value.toolMode != ToolMode.EYEDROPPER) {
+            returnToolAfterEyedropper = _uiState.value.toolMode
+        }
         _uiState.update { it.copy(toolMode = mode) }
         slateRef?.setToolMode(mode.id)
     }

@@ -26,10 +26,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Create
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FormatPaint
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -118,56 +116,17 @@ fun BrushAndPressureSheet(
                     val span = (size.width - pad * 2).coerceAtLeast(10f)
                     val cy = size.height * 0.5f
                     val amp = size.height * 0.22f
-                    if (state.brushType == BrushType.BRISTLES) {
-                        val bristleOffsets = floatArrayOf(-0.9f, -0.65f, -0.4f, -0.15f, 0.1f, 0.35f, 0.6f, 0.85f)
-                        val bristleAlphas = floatArrayOf(0.5f, 0.85f, 0.65f, 0.95f, 0.9f, 0.7f, 0.88f, 0.52f)
-                        for (i in 0..steps) {
-                            val t = i.toFloat() / steps
-                            val x = pad + t * span
-                            val y = cy + sin(t * 2f * PI.toFloat()) * amp
-                            val simP = sin(t * PI.toFloat()).coerceIn(0f, 1f)
-                            val r = minR + (maxR - minR) * simP.pow(exp)
-                            bristleOffsets.forEachIndexed { idx, off ->
-                                val by = y + off * r * 0.95f
-                                val br = (r * 0.11f).coerceAtLeast(0.8f)
-                                drawCircle(
-                                    color = strokeColor.copy(alpha = strokeColor.alpha * bristleAlphas[idx]),
-                                    radius = br,
-                                    center = Offset(x, by)
-                                )
-                            }
-                        }
-                    } else {
-                        for (i in 0..steps) {
-                            val t = i.toFloat() / steps
-                            val x = pad + t * span
-                            val y = cy + sin(t * 2f * PI.toFloat()) * amp
-                            val simP = sin(t * PI.toFloat()).coerceIn(0f, 1f)
-                            val r = minR + (maxR - minR) * simP.pow(exp)
-                            drawCircle(
-                                color = strokeColor,
-                                radius = r,
-                                center = Offset(x, y)
-                            )
-                        }
-                        if (state.brushType == BrushType.LEAKY_FOUNTAIN) {
-                            val sx = pad + span * 0.82f
-                            val sy = cy - amp * 0.45f
-                            val splatR = (maxR * 0.65f).coerceIn(5f, 14f)
-                            drawCircle(color = strokeColor, radius = splatR, center = Offset(sx, sy))
-                            val dropAngles = floatArrayOf(-0.5f, 0.35f, 1.2f, 2.3f, -1.7f, -2.5f)
-                            val dropDists = floatArrayOf(1.6f, 2.2f, 1.9f, 2.5f, 1.5f, 2.1f)
-                            val dropSizes = floatArrayOf(0.28f, 0.18f, 0.22f, 0.14f, 0.24f, 0.16f)
-                            dropAngles.forEachIndexed { idx, ang ->
-                                val dx = sx + kotlin.math.cos(ang) * splatR * dropDists[idx]
-                                val dy = sy + kotlin.math.sin(ang) * splatR * dropDists[idx]
-                                drawCircle(
-                                    color = strokeColor,
-                                    radius = (splatR * dropSizes[idx]).coerceAtLeast(1.2f),
-                                    center = Offset(dx, dy)
-                                )
-                            }
-                        }
+                    for (i in 0..steps) {
+                        val t = i.toFloat() / steps
+                        val x = pad + t * span
+                        val y = cy + sin(t * 2f * PI.toFloat()) * amp
+                        val simP = sin(t * PI.toFloat()).coerceIn(0f, 1f)
+                        val r = minR + (maxR - minR) * simP.pow(exp)
+                        drawCircle(
+                            color = strokeColor,
+                            radius = r,
+                            center = Offset(x, y)
+                        )
                     }
                 }
             }
@@ -333,9 +292,7 @@ fun brushIcon(brush: BrushType): ImageVector = when (brush) {
     BrushType.WHITEBOARD -> Icons.Rounded.Brush
     BrushType.FELTTIP -> Icons.Rounded.Draw
     BrushType.AIRBRUSH -> Icons.Rounded.BlurOn
-    BrushType.BRISTLES -> Icons.Rounded.FormatPaint
     BrushType.FOUNTAIN_PEN -> Icons.Rounded.Create
-    BrushType.LEAKY_FOUNTAIN -> Icons.Rounded.WaterDrop
     BrushType.PENCIL -> Icons.Rounded.Edit
     BrushType.HIGHLIGHTER -> Icons.Rounded.Highlight
 }

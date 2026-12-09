@@ -14,9 +14,7 @@ enum class BrushType(
     WHITEBOARD(Slate.TYPE_WHITEBOARD, "Marker", 2f, 24f, 1.0f),
     FELTTIP(Slate.TYPE_FELTTIP, "Felt Tip", 2f, 22f, 0.85f),
     AIRBRUSH(Slate.TYPE_AIRBRUSH, "Airbrush", 8f, 52f, 0.7f),
-    BRISTLES(Slate.TYPE_BRISTLES, "Bristles", 6f, 38f, 0.92f),
     FOUNTAIN_PEN(Slate.TYPE_FOUNTAIN_PEN, "Fountain", 1.5f, 20f, 1.0f),
-    LEAKY_FOUNTAIN(Slate.TYPE_LEAKY_FOUNTAIN, "Leaky Pen", 2f, 22f, 1.0f),
     PENCIL(Slate.TYPE_PENCIL, "Pencil", 1f, 8f, 0.85f),
     HIGHLIGHTER(Slate.TYPE_HIGHLIGHTER, "Highlight", 14f, 36f, 0.45f);
 
@@ -28,6 +26,7 @@ enum class BrushType(
 
 enum class ToolMode(val id: Int, val label: String) {
     BRUSH(Slate.TOOL_BRUSH, "Draw"),
+    FILL(Slate.TOOL_FILL, "Fill"),
     ERASER(Slate.TOOL_ERASER, "Erase"),
     EYEDROPPER(Slate.TOOL_EYEDROPPER, "Pick"),
     PAN_ZOOM(Slate.TOOL_PAN_ZOOM, "Pan/Zoom");
@@ -70,6 +69,7 @@ enum class CanvasGuide(val id: Int, val label: String) {
     NONE(Slate.GUIDE_NONE, "None"),
     DOT_GRID(Slate.GUIDE_DOT_GRID, "Dot Grid"),
     SQUARE_GRID(Slate.GUIDE_SQUARE_GRID, "Grid"),
+    HEX_ISOMETRIC(Slate.GUIDE_HEX_ISOMETRIC, "Hex Iso"),
     RULE_OF_THIRDS(Slate.GUIDE_THIRDS, "Thirds");
 
     companion object {

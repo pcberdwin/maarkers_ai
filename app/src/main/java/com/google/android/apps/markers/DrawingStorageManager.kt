@@ -43,7 +43,9 @@ data class StudioPreferences(
     val smoothingLevel: Float = 0.5f,
     val stylusOnlyMode: Boolean = false,
     val twoFingerGestures: Boolean = true,
-    val themeMode: StudioThemeMode = StudioThemeMode.SYSTEM
+    val themeMode: StudioThemeMode = StudioThemeMode.SYSTEM,
+    val fillTolerance: Float = 0.22f,
+    val fillFeather: Float = 0.75f
 ) {
     companion object {
         fun defaultRecentColors(): List<Int> = listOf(
@@ -77,6 +79,8 @@ object DrawingStorageManager {
     private const val KEY_STYLUS_ONLY = "stylus_only"
     private const val KEY_TWO_FINGER = "two_finger"
     private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_FILL_TOLERANCE = "fill_tolerance"
+    private const val KEY_FILL_FEATHER = "fill_feather"
 
     fun loadPreferences(context: Context): StudioPreferences {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -97,7 +101,9 @@ object DrawingStorageManager {
             smoothingLevel = prefs.getFloat(KEY_SMOOTHING, 0.5f),
             stylusOnlyMode = prefs.getBoolean(KEY_STYLUS_ONLY, false),
             twoFingerGestures = prefs.getBoolean(KEY_TWO_FINGER, true),
-            themeMode = themeMode
+            themeMode = themeMode,
+            fillTolerance = prefs.getFloat(KEY_FILL_TOLERANCE, 0.22f),
+            fillFeather = prefs.getFloat(KEY_FILL_FEATHER, 0.75f)
         )
     }
 
@@ -115,6 +121,8 @@ object DrawingStorageManager {
             .putBoolean(KEY_STYLUS_ONLY, state.stylusOnlyMode)
             .putBoolean(KEY_TWO_FINGER, state.twoFingerGestures)
             .putString(KEY_THEME_MODE, state.themeMode.name)
+            .putFloat(KEY_FILL_TOLERANCE, state.fillTolerance)
+            .putFloat(KEY_FILL_FEATHER, state.fillFeather)
             .apply()
     }
 
